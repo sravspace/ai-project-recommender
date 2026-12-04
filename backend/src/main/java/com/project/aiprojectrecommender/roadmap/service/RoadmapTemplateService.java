@@ -8,10 +8,12 @@ import com.project.aiprojectrecommender.entity.Milestone;
 import com.project.aiprojectrecommender.entity.Project;
 import com.project.aiprojectrecommender.entity.Task;
 import com.project.aiprojectrecommender.entity.User;
+import com.project.aiprojectrecommender.llm.service.GeminiService;
 import com.project.aiprojectrecommender.repository.ActiveProjectRepository;
 import com.project.aiprojectrecommender.repository.BoardRepository;
 import com.project.aiprojectrecommender.repository.ProjectRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RoadmapTemplateService {
@@ -27,6 +30,7 @@ public class RoadmapTemplateService {
     private final ProjectRepository projectRepository;
     private final BoardRepository boardRepository;
     private final ObjectMapper objectMapper;
+    private final GeminiService geminiService;
 
     @Transactional
     public Project generateRoadmap(User user) {
@@ -39,11 +43,26 @@ public class RoadmapTemplateService {
                                 )
                         );
 
+        /*
+         * Roadmap generation must be idempotent.
+         *
+         * If a roadmap already exists for the current active project,
+         * return it instead of deleting it or generating a duplicate.
+         * Existing task progress must never be destroyed by a repeated
+         * generation request, page refresh, or concurrent request.
+         */
         Project existingProject =
-                projectRepository.findByActiveProject(activeProject)
+                projectRepository
+                        .findByActiveProject(activeProject)
                         .orElse(null);
 
         if (existingProject != null) {
+
+            log.info(
+                    "Roadmap already exists for active project '{}'. Returning the existing roadmap.",
+                    existingProject.getTitle()
+            );
+
             return existingProject;
         }
 
@@ -72,30 +91,338 @@ public class RoadmapTemplateService {
                                         "difficulty"
                                 )
                         )
-                        .createdAt(LocalDateTime.now())
-                        .updatedAt(LocalDateTime.now())
+                        .createdAt(
+                                LocalDateTime.now()
+                        )
+                        .updatedAt(
+                                LocalDateTime.now()
+                        )
                         .build();
 
-        project = projectRepository.save(project);
+        project =
+                projectRepository.save(project);
 
-        List<Milestone> milestones =
-                createMilestones(project);
+        /*
+         * Try to generate a personalized roadmap
+         * using Gemini.
+         *
+         * If anything goes wrong, fall back to
+         * the deterministic template.
+         */
+        List<Milestone> milestones;
+
+        try {
+
+            milestones =
+                    createLlmMilestones(
+                            project,
+                            recommendationData
+                    );
+
+            log.info(
+                    "LLM-generated roadmap created for project '{}'.",
+                    project.getTitle()
+            );
+
+        } catch (Exception e) {
+
+            log.warn(
+                    "LLM roadmap generation failed. Falling back to template.",
+                    e
+            );
+
+            milestones =
+                    createMilestones(project);
+        }
 
         project.setMilestones(milestones);
 
         Board board =
                 Board.builder()
                         .project(project)
-                        .createdAt(LocalDateTime.now())
-                        .updatedAt(LocalDateTime.now())
+                        .createdAt(
+                                LocalDateTime.now()
+                        )
+                        .updatedAt(
+                                LocalDateTime.now()
+                        )
                         .build();
 
-        boardRepository.save(board);
+        board =
+                boardRepository.save(board);
 
         project.setBoard(board);
 
         return project;
     }
+
+    /*
+     * =========================================================
+     * LLM ROADMAP GENERATION
+     * =========================================================
+     */
+
+    private List<Milestone> createLlmMilestones(
+            Project project,
+            String recommendationData) throws Exception {
+
+        String projectDescription =
+                extractField(
+                        recommendationData,
+                        "description"
+                );
+
+        String difficulty =
+                extractField(
+                        recommendationData,
+                        "difficulty"
+                );
+
+        String prompt =
+                buildRoadmapPrompt(
+                        project.getTitle(),
+                        projectDescription,
+                        difficulty
+                );
+
+        String rawResponse =
+                geminiService.generateRaw(
+                        prompt
+                );
+
+        JsonNode root =
+                objectMapper.readTree(
+                        rawResponse
+                );
+
+        JsonNode milestonesNode =
+                root.get("milestones");
+
+        validateMilestones(
+                milestonesNode
+        );
+
+        List<Milestone> milestones =
+                new ArrayList<>();
+
+        int milestoneOrder = 1;
+
+        for (
+                JsonNode milestoneNode
+                : milestonesNode
+        ) {
+
+            String title =
+                    milestoneNode
+                            .get("title")
+                            .asText()
+                            .trim();
+
+            String description =
+                    milestoneNode.hasNonNull(
+                            "description"
+                    )
+                            ? milestoneNode
+                            .get("description")
+                            .asText()
+                            .trim()
+                            : null;
+
+            Milestone milestone =
+                    createMilestone(
+                            project,
+                            title,
+                            description,
+                            milestoneOrder
+                    );
+
+            List<String> taskTitles =
+                    new ArrayList<>();
+
+            List<String> taskDescriptions =
+                    new ArrayList<>();
+
+            JsonNode tasksNode =
+                    milestoneNode.get(
+                            "tasks"
+                    );
+
+            for (
+                    JsonNode taskNode
+                    : tasksNode
+            ) {
+
+                String taskTitle =
+                        taskNode
+                                .get("title")
+                                .asText()
+                                .trim();
+
+                String taskDescription =
+                        taskNode.hasNonNull(
+                                "description"
+                        )
+                                ? taskNode
+                                .get("description")
+                                .asText()
+                                .trim()
+                                : null;
+
+                taskTitles.add(
+                        taskTitle
+                );
+
+                taskDescriptions.add(
+                        taskDescription
+                );
+            }
+
+            milestone.setTasks(
+                    createTasks(
+                            milestone,
+                            taskTitles,
+                            taskDescriptions
+                    )
+            );
+
+            milestones.add(
+                    milestone
+            );
+
+            milestoneOrder++;
+        }
+
+        return milestones;
+    }
+
+    private String buildRoadmapPrompt(
+            String title,
+            String description,
+            String difficulty) {
+
+        return """
+                Create a practical implementation roadmap for this software project.
+
+                Project title:
+                %s
+
+                Project description:
+                %s
+
+                Difficulty:
+                %s
+
+                Requirements:
+
+                1. Generate exactly 4 milestones.
+                2. Each milestone must contain exactly 4 tasks.
+                3. Milestones must progress logically from setup to implementation,
+                   testing, and final polish/deployment.
+                4. Tasks must be concrete implementation tasks, not vague goals.
+                5. Keep the roadmap achievable for the stated difficulty.
+                6. Do not introduce technologies unrelated to the project.
+                7. Return ONLY valid JSON.
+                8. Do not wrap the JSON in markdown code fences.
+
+                Return exactly this structure:
+
+                {
+                  "milestones": [
+                    {
+                      "title": "Milestone title",
+                      "description": "Short milestone description",
+                      "milestoneOrder": 1,
+                      "tasks": [
+                        {
+                          "title": "Task title",
+                          "description": "Short task description",
+                          "taskOrder": 1
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """.formatted(
+                title,
+                description,
+                difficulty
+        );
+    }
+
+    private void validateMilestones(
+            JsonNode milestonesNode) {
+
+        if (
+                milestonesNode == null
+                || !milestonesNode.isArray()
+                || milestonesNode.size() != 4
+        ) {
+
+            throw new IllegalArgumentException(
+                    "LLM roadmap must contain exactly 4 milestones."
+            );
+        }
+
+        for (
+                JsonNode milestone
+                : milestonesNode
+        ) {
+
+            if (
+                    !milestone.hasNonNull("title")
+                    || milestone
+                    .get("title")
+                    .asText()
+                    .trim()
+                    .isEmpty()
+            ) {
+
+                throw new IllegalArgumentException(
+                        "LLM milestone title is missing."
+                );
+            }
+
+            JsonNode tasks =
+                    milestone.get("tasks");
+
+            if (
+                    tasks == null
+                    || !tasks.isArray()
+                    || tasks.size() != 4
+            ) {
+
+                throw new IllegalArgumentException(
+                        "Each LLM milestone must contain exactly 4 tasks."
+                );
+            }
+
+            for (
+                    JsonNode task
+                    : tasks
+            ) {
+
+                if (
+                        !task.hasNonNull("title")
+                        || task
+                        .get("title")
+                        .asText()
+                        .trim()
+                        .isEmpty()
+                ) {
+
+                    throw new IllegalArgumentException(
+                            "LLM task title is missing."
+                    );
+                }
+            }
+        }
+    }
+
+    /*
+     * =========================================================
+     * EXISTING TEMPLATE FALLBACK
+     * =========================================================
+     */
 
     private List<Milestone> createMilestones(
             Project project) {
@@ -123,7 +450,9 @@ public class RoadmapTemplateService {
                 )
         );
 
-        milestones.add(setup);
+        milestones.add(
+                setup
+        );
 
         Milestone core =
                 createMilestone(
@@ -145,7 +474,9 @@ public class RoadmapTemplateService {
                 )
         );
 
-        milestones.add(core);
+        milestones.add(
+                core
+        );
 
         Milestone testing =
                 createMilestone(
@@ -167,7 +498,9 @@ public class RoadmapTemplateService {
                 )
         );
 
-        milestones.add(testing);
+        milestones.add(
+                testing
+        );
 
         Milestone deployment =
                 createMilestone(
@@ -189,7 +522,9 @@ public class RoadmapTemplateService {
                 )
         );
 
-        milestones.add(deployment);
+        milestones.add(
+                deployment
+        );
 
         return milestones;
     }
@@ -206,8 +541,12 @@ public class RoadmapTemplateService {
                 .description(description)
                 .milestoneOrder(order)
                 .status("TODO")
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
+                .createdAt(
+                        LocalDateTime.now()
+                )
+                .updatedAt(
+                        LocalDateTime.now()
+                )
                 .build();
     }
 
@@ -215,31 +554,117 @@ public class RoadmapTemplateService {
             Milestone milestone,
             List<String> taskTitles) {
 
+        List<String> descriptions =
+                new ArrayList<>();
+
+        for (
+                int i = 0;
+                i < taskTitles.size();
+                i++
+        ) {
+
+            descriptions.add(null);
+        }
+
+        return createTasks(
+                milestone,
+                taskTitles,
+                descriptions
+        );
+    }
+
+    private List<Task> createTasks(
+            Milestone milestone,
+            List<String> taskTitles,
+            List<String> taskDescriptions) {
+
         List<Task> tasks =
                 new ArrayList<>();
 
         int order = 1;
 
-        for (String title : taskTitles) {
+        for (
+                int i = 0;
+                i < taskTitles.size();
+                i++
+        ) {
+
+            String title =
+                    taskTitles.get(i);
+
+            String description =
+                    taskDescriptions.get(i);
 
             Task task =
                     Task.builder()
-                            .milestone(milestone)
-                            .title(title)
-                            .description(null)
-                            .taskOrder(order)
-                            .status("TODO")
-                            .createdAt(LocalDateTime.now())
-                            .updatedAt(LocalDateTime.now())
+                            .milestone(
+                                    milestone
+                            )
+                            .title(
+                                    title
+                            )
+                            .description(
+                                    description
+                            )
+                            .taskOrder(
+                                    order
+                            )
+                            .status(
+                                    "TODO"
+                            )
+                            .createdAt(
+                                    LocalDateTime.now()
+                            )
+                            .updatedAt(
+                                    LocalDateTime.now()
+                            )
                             .build();
 
-            tasks.add(task);
+            tasks.add(
+                    task
+            );
 
             order++;
         }
 
         return tasks;
     }
+
+    /*
+     * =========================================================
+     * ROADMAP RETRIEVAL
+     * =========================================================
+     */
+
+    @Transactional(readOnly = true)
+    public Project getActiveRoadmap(
+            User user) {
+
+        ActiveProject activeProject =
+                activeProjectRepository
+                        .findByUser(user)
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "No active project found."
+                                )
+                        );
+
+        return projectRepository
+                .findByActiveProject(
+                        activeProject
+                )
+                .orElseThrow(() ->
+                        new RuntimeException(
+                                "No roadmap has been generated for the active project."
+                        )
+                );
+    }
+
+    /*
+     * =========================================================
+     * RECOMMENDATION DATA HELPERS
+     * =========================================================
+     */
 
     private String extractField(
             String recommendationData,
@@ -255,7 +680,11 @@ public class RoadmapTemplateService {
             JsonNode field =
                     json.get(fieldName);
 
-            if (field == null || field.isNull()) {
+            if (
+                    field == null
+                    || field.isNull()
+            ) {
+
                 return null;
             }
 
@@ -266,23 +695,4 @@ public class RoadmapTemplateService {
             return null;
         }
     }
-    @Transactional(readOnly = true)
-public Project getActiveRoadmap(User user) {
-
-    ActiveProject activeProject =
-            activeProjectRepository.findByUser(user)
-                    .orElseThrow(() ->
-                            new RuntimeException(
-                                    "No active project found."
-                            )
-                    );
-
-    return projectRepository
-            .findByActiveProject(activeProject)
-            .orElseThrow(() ->
-                    new RuntimeException(
-                            "No roadmap has been generated for the active project."
-                    )
-            );
-}
-}
+} 

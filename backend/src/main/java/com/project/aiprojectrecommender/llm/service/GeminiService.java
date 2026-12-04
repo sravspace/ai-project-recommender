@@ -27,6 +27,12 @@ public class GeminiService {
 
     private static final String MODEL = "gemini-3.6-flash";
 
+    /*
+     * =========================================================
+     * EXISTING PROJECT RECOMMENDATION GENERATION
+     * =========================================================
+     */
+
     public String generate(String prompt) {
 
         try {
@@ -41,11 +47,14 @@ public class GeminiService {
                     "contents",
                     List.of(
                             Map.of(
-                                    "role", "user",
+                                    "role",
+                                    "user",
+
                                     "parts",
                                     List.of(
                                             Map.of(
-                                                    "text", prompt
+                                                    "text",
+                                                    prompt
                                             )
                                     )
                             )
@@ -53,20 +62,31 @@ public class GeminiService {
 
                     "generationConfig",
                     Map.of(
-                            "responseMimeType", "application/json",
-                            "responseSchema", buildResponseSchema()
+                            "responseMimeType",
+                            "application/json",
+
+                            "responseSchema",
+                            buildResponseSchema()
                     )
             );
 
-            String response = restClient.post()
-                    .uri(url)
-                    .header("x-goog-api-key", apiKey)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(request)
-                    .retrieve()
-                    .body(String.class);
+            String response =
+                    restClient.post()
+                            .uri(url)
+                            .header(
+                                    "x-goog-api-key",
+                                    apiKey
+                            )
+                            .contentType(
+                                    MediaType.APPLICATION_JSON
+                            )
+                            .body(request)
+                            .retrieve()
+                            .body(String.class);
 
-            log.info("Gemini raw response received successfully.");
+            log.info(
+                    "Gemini raw response received successfully."
+            );
 
             GeminiResponse geminiResponse =
                     objectMapper.readValue(
@@ -112,11 +132,125 @@ public class GeminiService {
         }
     }
 
+    /*
+     * =========================================================
+     * GENERIC JSON GENERATION
+     *
+     * Used by D20 roadmap generation.
+     *
+     * This intentionally does NOT use the recommendation
+     * response schema above.
+     * =========================================================
+     */
+
+    public String generateRaw(String prompt) {
+
+        try {
+
+            String url =
+                    "https://generativelanguage.googleapis.com/v1beta/models/"
+                            + MODEL
+                            + ":generateContent";
+
+            Map<String, Object> request = Map.of(
+
+                    "contents",
+                    List.of(
+                            Map.of(
+                                    "role",
+                                    "user",
+
+                                    "parts",
+                                    List.of(
+                                            Map.of(
+                                                    "text",
+                                                    prompt
+                                            )
+                                    )
+                            )
+                    ),
+
+                    "generationConfig",
+                    Map.of(
+                            "responseMimeType",
+                            "application/json"
+                    )
+            );
+
+            String response =
+                    restClient.post()
+                            .uri(url)
+                            .header(
+                                    "x-goog-api-key",
+                                    apiKey
+                            )
+                            .contentType(
+                                    MediaType.APPLICATION_JSON
+                            )
+                            .body(request)
+                            .retrieve()
+                            .body(String.class);
+
+            log.info(
+                    "Gemini roadmap response received successfully."
+            );
+
+            GeminiResponse geminiResponse =
+                    objectMapper.readValue(
+                            response,
+                            GeminiResponse.class
+                    );
+
+            return geminiResponse
+                    .getCandidates()
+                    .get(0)
+                    .getContent()
+                    .getParts()
+                    .get(0)
+                    .getText();
+
+        } catch (RestClientResponseException e) {
+
+            log.error(
+                    "Gemini roadmap API call failed. status={} body={}",
+                    e.getStatusCode(),
+                    e.getResponseBodyAsString()
+            );
+
+            throw new RuntimeException(
+                    "Gemini roadmap call failed. status="
+                            + e.getStatusCode()
+                            + " body="
+                            + e.getResponseBodyAsString(),
+                    e
+            );
+
+        } catch (Exception e) {
+
+            log.error(
+                    "Failed to generate Gemini roadmap.",
+                    e
+            );
+
+            throw new RuntimeException(
+                    "Failed to generate roadmap.",
+                    e
+            );
+        }
+    }
+
+    /*
+     * =========================================================
+     * EXISTING RECOMMENDATION RESPONSE SCHEMA
+     * =========================================================
+     */
+
     private Map<String, Object> buildResponseSchema() {
 
         /*
          * Estimated time schema
          */
+
         Map<String, Object> estimatedTimeSchema =
                 new LinkedHashMap<>();
 
@@ -131,25 +265,32 @@ public class GeminiService {
         estimatedTimeProperties.put(
                 "learningHours",
                 Map.of(
-                        "type", "integer",
-                        "minimum", 0
+                        "type",
+                        "integer",
+                        "minimum",
+                        0
                 )
         );
 
         estimatedTimeProperties.put(
                 "buildHours",
                 Map.of(
-                        "type", "integer",
-                        "minimum", 1
+                        "type",
+                        "integer",
+                        "minimum",
+                        1
                 )
         );
 
         estimatedTimeProperties.put(
                 "totalWeeks",
                 Map.of(
-                        "type", "integer",
-                        "minimum", 1,
-                        "maximum", 6
+                        "type",
+                        "integer",
+                        "minimum",
+                        1,
+                        "maximum",
+                        6
                 )
         );
 
@@ -167,10 +308,10 @@ public class GeminiService {
                 )
         );
 
-
         /*
          * Project schema
          */
+
         Map<String, Object> projectSchema =
                 new LinkedHashMap<>();
 
@@ -182,36 +323,27 @@ public class GeminiService {
         Map<String, Object> projectProperties =
                 new LinkedHashMap<>();
 
-
-        /*
-         * title
-         */
         projectProperties.put(
                 "title",
                 Map.of(
-                        "type", "string"
+                        "type",
+                        "string"
                 )
         );
 
-
-        /*
-         * description
-         */
         projectProperties.put(
                 "description",
                 Map.of(
-                        "type", "string"
+                        "type",
+                        "string"
                 )
         );
 
-
-        /*
-         * difficulty
-         */
         projectProperties.put(
                 "difficulty",
                 Map.of(
-                        "type", "string",
+                        "type",
+                        "string",
                         "enum",
                         List.of(
                                 "BEGINNER",
@@ -221,181 +353,158 @@ public class GeminiService {
                 )
         );
 
-
-        /*
-         * isStretch
-         */
         projectProperties.put(
                 "isStretch",
                 Map.of(
-                        "type", "boolean"
+                        "type",
+                        "boolean"
                 )
         );
 
-
-        /*
-         * estimatedTime
-         */
         projectProperties.put(
                 "estimatedTime",
                 estimatedTimeSchema
         );
 
-
-        /*
-         * feasibilitySummary
-         */
         projectProperties.put(
                 "feasibilitySummary",
                 Map.of(
-                        "type", "string"
+                        "type",
+                        "string"
                 )
         );
 
-
-        /*
-         * whyItFits
-         */
         projectProperties.put(
                 "whyItFits",
                 Map.of(
-                        "type", "array",
+                        "type",
+                        "array",
                         "items",
                         Map.of(
-                                "type", "string"
+                                "type",
+                                "string"
                         ),
-                        "minItems", 2,
-                        "maxItems", 3
+                        "minItems",
+                        2,
+                        "maxItems",
+                        3
                 )
         );
 
-
-        /*
-         * resumeSkills
-         */
         projectProperties.put(
                 "resumeSkills",
                 Map.of(
-                        "type", "array",
+                        "type",
+                        "array",
                         "items",
                         Map.of(
-                                "type", "string"
+                                "type",
+                                "string"
                         ),
-                        "minItems", 2,
-                        "maxItems", 4
+                        "minItems",
+                        2,
+                        "maxItems",
+                        4
                 )
         );
 
-
-        /*
-         * youWillLearn
-         */
         projectProperties.put(
                 "youWillLearn",
                 Map.of(
-                        "type", "array",
+                        "type",
+                        "array",
                         "items",
                         Map.of(
-                                "type", "string"
+                                "type",
+                                "string"
                         ),
-                        "minItems", 2,
-                        "maxItems", 4
+                        "minItems",
+                        2,
+                        "maxItems",
+                        4
                 )
         );
 
-
-        /*
-         * technologies
-         */
         projectProperties.put(
                 "technologies",
                 Map.of(
-                        "type", "array",
+                        "type",
+                        "array",
                         "items",
                         Map.of(
-                                "type", "string"
+                                "type",
+                                "string"
                         ),
-                        "minItems", 1
+                        "minItems",
+                        1
                 )
         );
 
-
-        /*
-         * existingSkills
-         */
         projectProperties.put(
                 "existingSkills",
                 Map.of(
-                        "type", "array",
+                        "type",
+                        "array",
                         "items",
                         Map.of(
-                                "type", "string"
+                                "type",
+                                "string"
                         ),
-                        "minItems", 1
+                        "minItems",
+                        1
                 )
         );
 
-
-        /*
-         * skillGaps
-         */
         projectProperties.put(
                 "skillGaps",
                 Map.of(
-                        "type", "array",
+                        "type",
+                        "array",
                         "items",
                         Map.of(
-                                "type", "string"
+                                "type",
+                                "string"
                         )
                 )
         );
 
-
-        /*
-         * prerequisites
-         */
         projectProperties.put(
                 "prerequisites",
                 Map.of(
-                        "type", "array",
+                        "type",
+                        "array",
                         "items",
                         Map.of(
-                                "type", "string"
+                                "type",
+                                "string"
                         ),
-                        "minItems", 1
+                        "minItems",
+                        1
                 )
         );
 
-
-        /*
-         * stretchGoals
-         */
         projectProperties.put(
                 "stretchGoals",
                 Map.of(
-                        "type", "array",
+                        "type",
+                        "array",
                         "items",
                         Map.of(
-                                "type", "string"
+                                "type",
+                                "string"
                         ),
-                        "minItems", 1,
-                        "maxItems", 2
+                        "minItems",
+                        1,
+                        "maxItems",
+                        2
                 )
         );
 
-
-        /*
-         * Attach project properties
-         */
         projectSchema.put(
                 "properties",
                 projectProperties
         );
 
-
-        /*
-         * Required project fields
-         */
         projectSchema.put(
                 "required",
                 List.of(
@@ -416,10 +525,10 @@ public class GeminiService {
                 )
         );
 
-
         /*
          * Root response schema
          */
+
         Map<String, Object> rootSchema =
                 new LinkedHashMap<>();
 
@@ -434,10 +543,14 @@ public class GeminiService {
         rootProperties.put(
                 "projects",
                 Map.of(
-                        "type", "array",
-                        "minItems", 5,
-                        "maxItems", 5,
-                        "items", projectSchema
+                        "type",
+                        "array",
+                        "minItems",
+                        5,
+                        "maxItems",
+                        5,
+                        "items",
+                        projectSchema
                 )
         );
 

@@ -1,3 +1,4 @@
+
 package com.project.aiprojectrecommender.profile.service;
 
 import com.project.aiprojectrecommender.entity.User;
@@ -9,6 +10,7 @@ import com.project.aiprojectrecommender.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -17,6 +19,7 @@ public class ProfileService {
     private final UserRepository userRepository;
     private final UserProfileRepository userProfileRepository;
 
+    @Transactional(readOnly = true)
     public ProfileResponse getMyProfile(Authentication authentication) {
 
         User user = userRepository.findByEmail(authentication.getName())
@@ -38,6 +41,7 @@ public class ProfileService {
                 .build();
     }
 
+    @Transactional
     public void updateProfile(
             Authentication authentication,
             ProfileUpdateRequest request) {

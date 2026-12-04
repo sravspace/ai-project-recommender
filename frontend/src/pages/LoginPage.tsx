@@ -11,54 +11,141 @@ export default function LoginPage() {
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-
-    async function handleLogin(e: React.FormEvent) {
-        e.preventDefault();
-
-        try {
-            const response = await api.post("/auth/login", { email, password });
-            login(response.data.token);
-            navigate("/dashboard");
-        } catch (error) {
-            alert("Invalid email or password.");
-            console.error(error);
-        }
-    }
+    const [isLoading, setIsLoading] = useState(false);
 
     return (
         <main className="login-page">
-            <section className="login-showcase" aria-label="About ProjectPath AI">
-                <div className="login-brand"><span>✦</span> ProjectPath AI</div>
-                <div className="login-message">
-                    <p className="login-kicker">YOUR NEXT BUILD STARTS HERE</p>
-                    <h1>Turn your skills into meaningful projects.</h1>
-                    <ul>
-                        <li>Personalised project ideas</li>
-                        <li>Skills-based recommendations</li>
-                        <li>Build a portfolio with purpose</li>
-                    </ul>
-                </div>
-                <p className="login-copyright">© 2026 ProjectPath AI</p>
-            </section>
+            <form
+                className="login-card"
+                onSubmit={async (e) => {
+                    e.preventDefault();
 
-            <section className="login-panel">
-                <form className="login-card" onSubmit={handleLogin}>
-                    <div className="login-mobile-brand"><span>✦</span> ProjectPath AI</div>
-                    <div>
-                        <p className="login-kicker">WELCOME BACK</p>
-                        <h2>Continue your journey.</h2>
-                        <p className="login-subtitle">Sign in to see projects picked for your goals.</p>
+                    if (isLoading) {
+                        return;
+                    }
+
+                    setIsLoading(true);
+
+                    try {
+                        const response = await api.post("/auth/login", {
+                            email: email.trim(),
+                            password,
+                        });
+
+                        login(response.data.token);
+                        navigate("/dashboard");
+                    } catch {
+                        alert("Invalid email or password.");
+                    } finally {
+                        setIsLoading(false);
+                    }
+                }}
+            >
+                {/* BRAND + HEADING */}
+
+                <div className="login-brand">
+                    <div className="login-brand-logo">
+                        <span aria-hidden="true">✦</span>
+                        ProjectPath AI
                     </div>
 
-                    <label htmlFor="email">Email address</label>
-                    <input id="email" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                    <h1>Build with direction.</h1>
 
-                    <label htmlFor="password">Password</label>
-                    <input id="password" type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                    <p className="login-subtitle">
+                        Sign in to access your dashboard.
+                    </p>
+                </div>
 
-                    <button type="submit">Sign in <span aria-hidden="true">→</span></button>
-                </form>
-            </section>
+                {/* FORM */}
+
+                <div className="login-form">
+                    {/* Email */}
+
+                    <div className="login-field">
+                        <label htmlFor="email">
+                            Email Address
+                        </label>
+
+                        <input
+                            id="email"
+                            name="email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={email}
+                            onChange={(e) =>
+                                setEmail(e.target.value)
+                            }
+                            required
+                            disabled={isLoading}
+                        />
+                    </div>
+
+                    {/* Password */}
+
+                    <div className="login-field">
+                        <div className="login-field-header">
+                            <label htmlFor="password">
+                                Password
+                            </label>
+
+                            <a
+                                href="#"
+                                className="login-forgot"
+                                onClick={(e) =>
+                                    e.preventDefault()
+                                }
+                            >
+                                Forgot?
+                            </a>
+                        </div>
+
+                        <input
+                            id="password"
+                            name="password"
+                            type="password"
+                            placeholder="••••••••"
+                            value={password}
+                            onChange={(e) =>
+                                setPassword(e.target.value)
+                            }
+                            required
+                            disabled={isLoading}
+                        />
+                    </div>
+
+                    {/* Submit */}
+
+                    <button
+                        className="login-button"
+                        type="submit"
+                        disabled={isLoading}
+                    >
+                        <span>
+                            {isLoading ? "SIGNING IN..." : "SIGN IN"}
+                        </span>
+
+                        <span
+                            className="login-button-arrow"
+                            aria-hidden="true"
+                        >
+                            →
+                        </span>
+                    </button>
+                </div>
+
+                {/* REGISTER */}
+
+                <div className="login-register">
+                    <button
+                        type="button"
+                        className="login-register-link"
+                        onClick={() => navigate("/signup")}
+                        disabled={isLoading}
+                    >
+                        Create an account
+                    </button>
+                </div>
+            </form>
         </main>
     );
 }

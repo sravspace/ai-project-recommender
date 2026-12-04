@@ -48,13 +48,12 @@ public class RecommendationController {
 
         String email = authentication.getName();
 
-        User user =
-                userRepository.findByEmail(email)
-                        .orElseThrow(() ->
-                                new RuntimeException(
-                                        "User not found."
-                                )
-                        );
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() ->
+                        new RuntimeException(
+                                "User not found."
+                        )
+                );
 
         ActiveProject activeProject =
                 recommendationService.findActiveProject(user);

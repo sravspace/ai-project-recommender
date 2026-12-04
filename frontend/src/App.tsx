@@ -1,10 +1,12 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import Dashboard from "./pages/Dashboard";
 import ProfilePage from "./pages/ProfilePage";
+import EditProfilePage from "./pages/EditProfilePage";
 import RoadmapPage from "./pages/RoadmapPage";
+import HistoryPage from "./pages/HistoryPage";
 
 import ProtectedRoute from "./routes/ProtectedRoute";
 
@@ -37,10 +39,10 @@ function App() {
                 />
 
                 <Route
-                    path="/profile"
+                    path="/history"
                     element={
                         <ProtectedRoute>
-                            <ProfilePage />
+                            <HistoryPage />
                         </ProtectedRoute>
                     }
                 />
@@ -52,6 +54,31 @@ function App() {
                             <RoadmapPage />
                         </ProtectedRoute>
                     }
+                />
+
+                <Route
+                    path="/profile"
+                    element={
+                        <ProtectedRoute>
+                            <ProfilePage />
+                        </ProtectedRoute>
+                    }
+                />
+
+                <Route
+                    path="/profile/edit"
+                    element={
+                        <ProtectedRoute>
+                            <EditProfilePage />
+                        </ProtectedRoute>
+                    }
+                />
+
+                {/* Default Route */}
+
+                <Route
+                    path="*"
+                    element={<Navigate to="/dashboard" replace />}
                 />
 
             </Routes>

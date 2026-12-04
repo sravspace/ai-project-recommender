@@ -1,3 +1,4 @@
+
 package com.project.aiprojectrecommender.auth.security;
 
 import com.project.aiprojectrecommender.entity.User;
@@ -31,80 +32,58 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain)
             throws ServletException, IOException {
 
-        System.out.println("\n======================================");
-        System.out.println("Incoming Request: " + request.getMethod() + " " + request.getRequestURI());
-
         final String authHeader = request.getHeader("Authorization");
 
-        System.out.println("Authorization Header: " + authHeader);
-
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-
-            System.out.println("No Bearer token found. Skipping JWT authentication.");
-
             filterChain.doFilter(request, response);
             return;
+        }
 
+        final String token = authHeader.substring(7).trim();
+
+        if (token.isEmpty()) {
+            filterChain.doFilter(request, response);
+            return;
         }
 
         try {
+            if (SecurityContextHolder.getContext().getAuthentication() == null) {
 
-            String token = authHeader.substring(7);
+                String email = jwtService.extractEmail(token);
 
-            System.out.println("JWT Token:");
-            System.out.println(token);
+                if (email != null && !email.isBlank()) {
 
-            String email = jwtService.extractEmail(token);
+                    UserDetails userDetails =
+                            userDetailsService.loadUserByUsername(email);
 
-            System.out.println("Extracted Email: " + email);
+                    User user = userRepository.findByEmail(email)
+                            .orElse(null);
 
-            if (email != null &&
-                    SecurityContextHolder.getContext().getAuthentication() == null) {
+                    if (user != null && jwtService.isTokenValid(token, user)) {
 
-                UserDetails userDetails =
-                        userDetailsService.loadUserByUsername(email);
+                        UsernamePasswordAuthenticationToken authentication =
+                                new UsernamePasswordAuthenticationToken(
+                                        userDetails,
+                                        null,
+                                        userDetails.getAuthorities());
 
-                User user = userRepository.findByEmail(email)
-                        .orElseThrow(() -> new RuntimeException("User not found in database."));
+                        authentication.setDetails(
+                                new WebAuthenticationDetailsSource()
+                                        .buildDetails(request));
 
-                boolean valid = jwtService.isTokenValid(token, user);
-
-                System.out.println("Token Valid: " + valid);
-
-                if (valid) {
-
-                    UsernamePasswordAuthenticationToken authentication =
-                            new UsernamePasswordAuthenticationToken(
-                                    userDetails,
-                                    null,
-                                    userDetails.getAuthorities());
-
-                    authentication.setDetails(
-                            new WebAuthenticationDetailsSource()
-                                    .buildDetails(request));
-
-                    SecurityContextHolder.getContext()
-                            .setAuthentication(authentication);
-
-                    System.out.println("Authentication stored in SecurityContext.");
-
-                } else {
-
-                    System.out.println("JWT validation failed.");
-
+                        SecurityContextHolder.getContext()
+                                .setAuthentication(authentication);
+                    }
                 }
-
             }
 
-        } catch (Exception e) {
+        } catch (Exception exception) {
 
-            System.out.println("JWT Exception Occurred:");
-            e.printStackTrace();
+            // Invalid or expired tokens must not authenticate the request.
+            SecurityContextHolder.clearContext();
 
         }
 
         filterChain.doFilter(request, response);
-
     }
-
 }
