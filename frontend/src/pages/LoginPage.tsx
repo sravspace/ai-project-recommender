@@ -3,89 +3,149 @@ import { useNavigate } from "react-router-dom";
 
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
+import "./LoginPage.css";
 
 export default function LoginPage() {
-
     const navigate = useNavigate();
     const { login } = useAuth();
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-
-    async function handleLogin(e: React.FormEvent) {
-
-        e.preventDefault();
-
-        try {
-
-            const response = await api.post("/auth/login", {
-
-                email,
-                password,
-
-            });
-
-            login(response.data.token);
-
-            navigate("/dashboard");
-
-        } catch (error) {
-
-            alert("Invalid email or password.");
-
-            console.error(error);
-
-        }
-
-    }
+    const [isLoading, setIsLoading] = useState(false);
 
     return (
-
-        <div
-            style={{
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                height: "100vh",
-            }}
-        >
-
+        <main className="login-page">
             <form
-                onSubmit={handleLogin}
-                style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "15px",
-                    width: "300px",
+                className="login-card"
+                onSubmit={async (e) => {
+                    e.preventDefault();
+
+                    if (isLoading) {
+                        return;
+                    }
+
+                    setIsLoading(true);
+
+                    try {
+                        const response = await api.post("/auth/login", {
+                            email: email.trim(),
+                            password,
+                        });
+
+                        login(response.data.token);
+                        navigate("/dashboard");
+                    } catch {
+                        alert("Invalid email or password.");
+                    } finally {
+                        setIsLoading(false);
+                    }
                 }}
             >
+                {/* BRAND + HEADING */}
 
-                <h1>Login</h1>
+                <div className="login-brand">
+                    <div className="login-brand-logo">
+                        <span aria-hidden="true">✦</span>
+                        ProjectPath AI
+                    </div>
 
-                <input
-                    type="email"
-                    placeholder="Email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                />
+                    <h1>Build with direction.</h1>
 
-                <input
-                    type="password"
-                    placeholder="Password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                />
+                    <p className="login-subtitle">
+                        Sign in to access your dashboard.
+                    </p>
+                </div>
 
-                <button type="submit">
+                {/* FORM */}
 
-                    Login
+                <div className="login-form">
+                    {/* Email */}
 
-                </button>
+                    <div className="login-field">
+                        <label htmlFor="email">
+                            Email Address
+                        </label>
 
+                        <input
+                            id="email"
+                            name="email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={email}
+                            onChange={(e) =>
+                                setEmail(e.target.value)
+                            }
+                            required
+                            disabled={isLoading}
+                        />
+                    </div>
+
+                    {/* Password */}
+
+                    <div className="login-field">
+                        <div className="login-field-header">
+                            <label htmlFor="password">
+                                Password
+                            </label>
+
+                            <a
+                                href="#"
+                                className="login-forgot"
+                                onClick={(e) =>
+                                    e.preventDefault()
+                                }
+                            >
+                                Forgot?
+                            </a>
+                        </div>
+
+                        <input
+                            id="password"
+                            name="password"
+                            type="password"
+                            placeholder="••••••••"
+                            value={password}
+                            onChange={(e) =>
+                                setPassword(e.target.value)
+                            }
+                            required
+                            disabled={isLoading}
+                        />
+                    </div>
+
+                    {/* Submit */}
+
+                    <button
+                        className="login-button"
+                        type="submit"
+                        disabled={isLoading}
+                    >
+                        <span>
+                            {isLoading ? "SIGNING IN..." : "SIGN IN"}
+                        </span>
+
+                        <span
+                            className="login-button-arrow"
+                            aria-hidden="true"
+                        >
+                            →
+                        </span>
+                    </button>
+                </div>
+
+                {/* REGISTER */}
+
+                <div className="login-register">
+                    <button
+                        type="button"
+                        className="login-register-link"
+                        onClick={() => navigate("/signup")}
+                        disabled={isLoading}
+                    >
+                        Create an account
+                    </button>
+                </div>
             </form>
-
-        </div>
-
+        </main>
     );
-
 }
